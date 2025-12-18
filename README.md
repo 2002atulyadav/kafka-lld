@@ -1,133 +1,142 @@
-# Message Queue - Publisher-Subscriber Model
+# Kafka-Style Message Queue with Offset Tracking & Retention
 
-A thread-safe, production-ready implementation of a message queue system supporting the publisher-subscriber pattern in Python. This system supports both **string and JSON messages** and allows **parallel subscriber processing**.
+A production-ready, thread-safe message queue system implementing the publisher-subscriber pattern in Python with **offset tracking**, **message retention policies**, **parallel subscriber processing**, and comprehensive statistics.
+
+## 📖 Table of Contents
+
+- [Problem Statement](#problem-statement)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Installation & Quick Start](#installation--quick-start)
+- [Core Concepts](#core-concepts)
+- [API Reference](#api-reference)
+- [Usage Examples](#usage-examples)
+- [Data Structure](#data-structure)
+- [Performance](#performance)
+- [Advanced Topics](#advanced-topics)
+
+---
 
 ## Problem Statement
 
-Design a message queue supporting the publisher-subscriber model with the following requirements:
+Design a message queue supporting the publisher-subscriber model with:
 
-- ✅ Support multiple topics where messages can be published
-- ✅ Publishers should be able to publish messages to particular topics
-- ✅ Subscribers should be able to subscribe to topics
-- ✅ When a message is published to a topic, all subscribers receive it
-- ✅ Subscribers should run in parallel
+**Core Requirements:**
+- ✅ Multiple topics where messages can be published
+- ✅ Publishers publish messages to particular topics
+- ✅ Subscribers subscribe to topics
+- ✅ All subscribers receive messages published to their topics
+- ✅ Subscribers run in parallel (separate threads)
 - ✅ Support both string and JSON message formats
 
-## Data Structure Overview
+**Offset Tracking:**
+- ✅ Each subscriber tracks their position in the message stream
+- ✅ Subscribers can seek to specific offsets
+- ✅ Subscribers can replay messages from any offset
+- ✅ Offset persistence (resume from last read position)
+- ✅ Track subscriber lag and message statistics
 
-### Core Data Structure: `Dict[str, List[Queue]]`
-
-```python
-self.__topics: Dict[str, List[Queue]] = defaultdict(list)
-```
-
-**Visual Representation:**
-
-```
-MessageQueue
-│
-└─ __topics (Dictionary)
-    │
-    ├─ "news" (Topic)
-    │   └─ [Queue1 (User1), Queue2 (User2), Queue3 (User3)]
-    │
-    ├─ "events" (Topic)
-    │   └─ [Queue4 (User4), Queue5 (User5)]
-    │
-    └─ "sports" (Topic)
-        └─ [Queue6 (User6)]
-```
-
-**How It Works:**
-
-1. **Dictionary** maps topic names → subscriber queues
-2. **List** holds all subscriber queues for that topic
-3. **Queue** is a thread-safe buffer for each individual subscriber
-4. When publishing, message goes to **all queues** in that topic's list
-
-**Example Flow:**
-
-```
-publish("news", "Breaking News!")
-    ↓
-Get __topics["news"] → [Queue1, Queue2, Queue3]
-    ↓
-Put message in Queue1 ✓
-Put message in Queue2 ✓
-Put message in Queue3 ✓
-    ↓
-User1 receives from Queue1 (in Thread1)
-User2 receives from Queue2 (in Thread2) - simultaneously!
-User3 receives from Queue3 (in Thread3) - simultaneously!
-```
-
----
-
-## Architecture
-
-### Core Components
-
-#### 1. **Message Class**
-Represents a message that can be either string or JSON format.
-
-```python
-message = Message("Hello World")  # String message
-message = Message({"type": "event", "data": {...}})  # JSON message
-```
-
-**Key Methods:**
-- `is_json()` - Check if message is JSON type
-- `is_string()` - Check if message is string type
-- `get_content()` - Get the message content
-- `to_string()` - Convert to string representation
-
----
-
-#### 2. **MessageQueue Class**
-Central hub that manages topics and distributes messages to subscribers.
-
-**Key Methods:**
-- `create_topic(topic_name)` - Create a new topic
-- `subscribe(topic_name)` - Subscribe to a topic (returns Queue)
-- `publish(topic_name, message)` - Publish message to all subscribers
-- `get_topics()` - Get list of all topics
-- `get_subscriber_count(topic_name)` - Get subscriber count for a topic
-
-**Thread Safety:** Uses `RLock` to prevent race conditions.
-
----
-
-#### 3. **Subscriber Class**
-Listens to messages from a topic in a separate thread.
-
-**Key Methods:**
-- `start()` - Start listening for messages
-- `stop()` - Stop listening gracefully
-- Custom callback function support for message processing
-
-**Parallel Execution:** Each subscriber runs in its own daemon thread.
-
----
-
-#### 4. **Publisher Class**
-Publishes messages to topics.
-
-**Key Methods:**
-- `publish(topic_name, message)` - Publish string or JSON message
+**Message Retention Policy:**
+- ✅ Time-based retention (keep messages for N seconds)
+- ✅ Count-based retention (keep last N messages)
+- ✅ Consume-and-discard mode (delete after all subscribers consume)
+- ✅ Automatic cleanup of expired messages
+- ✅ Per-topic configuration
 
 ---
 
 ## Features
 
-### ✨ Supported Message Types
+### 📍 Offset Tracking
 
-#### String Messages
+Each subscriber independently tracks their position in the message stream:
+
 ```python
-publisher.publish("news", "Breaking News: Python is awesome!")
+# Get current position
+offset = mq.get_subscriber_offset("user1", "news")
+
+# Replay messages from beginning
+mq.seek_to_offset("user1", "news", offset=0)
+
+# Track subscriber progress
+lag = mq.get_subscriber_lag("user1", "news")
+
+# Get total messages in topic
+total = mq.get_message_count("news")
 ```
 
-#### JSON Messages
+**Benefits:**
+- ✅ Subscribers can resume from last read position
+- ✅ Message replay without republishing
+- ✅ Monitor subscriber progress and lag
+- ✅ Support late subscribers (read from beginning)
+
+### 🔄 Message Retention Policies
+
+Configure how long messages are retained per topic:
+
+| Mode | Description | Use Case |
+|------|-------------|----------|
+| `TIME_BASED` | Keep messages for N seconds | Events/logs (e.g., last 60 sec) |
+| `COUNT_BASED` | Keep last N messages | News/updates (e.g., last 50) |
+| `CONSUME_AND_DISCARD` | Delete after all subscribers consume | Critical alerts |
+| `NO_RETENTION` | Keep all messages | Audit logs |
+
 ```python
+# Time-based: Keep last 60 seconds
+mq.set_retention_policy("news", retention_mode="time_based", 
+                       retention_time_seconds=60)
+
+# Count-based: Keep last 100 messages
+mq.set_retention_policy("events", retention_mode="count_based", 
+                       retention_count=100)
+
+# Consume and discard
+mq.set_retention_policy("alerts", retention_mode="consume_and_discard")
+```
+
+### 📊 Statistics & Monitoring
+
+```python
+# Get all topics
+topics = mq.get_topics()
+
+# Get topic statistics
+stats = mq.get_topic_stats("news")
+# Returns: {
+#   "total_messages": 150,
+#   "subscriber_count": 3,
+#   "retention_policy": {...},
+#   "total_size_bytes": 25600
+# }
+
+# Get subscriber lag
+lag = mq.get_subscriber_lag("user1", "news")
+```
+
+### 🔄 Parallel Processing
+
+- Each subscriber runs in its own thread (daemon thread)
+- Multiple subscribers process messages concurrently
+- Slow subscribers don't block fast ones
+- Independent message processing per subscriber
+
+### 🔒 Thread Safety
+
+- All operations protected by RLock (Reentrant Lock)
+- No race conditions
+- Safe for multi-threaded environments
+- RLock allows same thread to acquire multiple times
+
+### 📝 Message Types
+
+Both string and JSON messages supported:
+
+```python
+# String message
+publisher.publish("news", "Breaking News!")
+
+# JSON message
 publisher.publish("events", {
     "event_type": "user_login",
     "user_id": 123,
@@ -135,274 +144,596 @@ publisher.publish("events", {
 })
 ```
 
-### 🔄 Parallel Processing
-- Each subscriber runs in its own thread
-- Multiple subscribers process messages concurrently
-- Thread-safe using RLock mechanism
-
-### 🔒 Thread Safety
-- All operations are protected by locks
-- No race conditions
-- Safe for multi-threaded environments
-
-### Key Characteristics
-- **Decoupled Architecture**: Publishers don't need to know about subscribers
-- **Dynamic Topic Creation**: Topics are auto-created on first publish/subscribe
-- **Graceful Shutdown**: Subscribers can be stopped cleanly
-- **Type Flexibility**: Handle both strings and JSON seamlessly
-- **Per-Subscriber Queues**: Each subscriber has their own queue (no interference)
-
 ---
 
-## Data Structure Deep Dive
+## Architecture
 
-### Why Per-Subscriber Queues?
-
-Instead of a single shared queue, each subscriber gets their **own Queue**:
-
-**Benefits:**
-- ✅ Slow subscribers don't block fast ones
-- ✅ Each subscriber processes independently
-- ✅ Messages persist in queue if subscriber is slow
-- ✅ Parallel processing is truly independent
-
-**Visual Comparison:**
+### System Overview
 
 ```
-❌ Single Shared Queue (Bad):
-Pub → [Queue] → All subscribers (bottleneck!)
-      
-✅ Per-Subscriber Queues (Good):
-Pub → Queue1 → User1 (fast)
-   → Queue2 → User2 (slow)  ← doesn't block User1
-   → Queue3 → User3 (medium)
+┌─────────────────────────────────────────────────────────────┐
+│                    MESSAGE QUEUE SYSTEM                     │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  Publishers                  MessageQueue                   │
+│  ┌──────────────┐           ┌──────────────────────────┐   │
+│  │NewsPublisher │───┐       │  __topics (Dict)         │   │
+│  └──────────────┘   │       │  ├─ messages: [List]    │   │
+│                     │       │  ├─ subscribers: [List]  │   │
+│  ┌──────────────┐   ├──────→│  └─ retention_policy    │   │
+│  │EventPublisher│───┤       │                          │   │
+│  └──────────────┘   │       │  __subscriber_offsets    │   │
+│                     │       │  (offset tracking)       │   │
+│                     └──────→│                          │   │
+│                             └──────────────────────────┘   │
+│                                     ↓                       │
+│  Subscribers (parallel threads)                           │
+│  ┌────────────────┐  ┌────────────────┐  ┌──────────────┐ │
+│  │  User1 Thread  │  │  User2 Thread  │  │  User3 Thread│ │
+│  │  (offset: 5)   │  │  (offset: 3)   │  │  (offset: 2) │ │
+│  └────────────────┘  └────────────────┘  └──────────────┘ │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-### Memory Layout
+### Data Structure
 
-```
-MessageQueue Instance:
-├── __topics: Dict
-│   ├── "news": [Queue, Queue, Queue]
-│   ├── "events": [Queue]
-│   └── "sports": [Queue, Queue]
-│
-└── __lock: RLock (protects __topics)
-```
-
-For a complete visual walkthrough with examples, see **DATA_STRUCTURE_EXPLANATION.md**.
-
----
-
-## Key Concepts
-
----
-
-## Usage Example
-
-### Basic Setup
-
+**Current Implementation:**
 ```python
-from message_queue import MessageQueue, Publisher, Subscriber
-import time
+__topics: Dict[str, Dict] = {
+    "topic_name": {
+        "messages": [StoredMessage, ...],  # Full history
+        "subscribers": [...],               # Subscriber metadata
+        "retention_policy": RetentionPolicy # Cleanup rules
+    }
+}
 
-# Create message queue
-mq = MessageQueue()
-
-# Create topics
-mq.create_topic("news")
-mq.create_topic("events")
-
-# Create publishers
-news_publisher = Publisher("NewsPublisher", mq)
-events_publisher = Publisher("EventsPublisher", mq)
-
-# Create subscribers
-subscriber1_queue = mq.subscribe("news")
-subscriber1 = Subscriber("User1", subscriber1_queue)
-
-# Start subscriber (runs in parallel)
-subscriber1.start()
-
-# Publish messages
-news_publisher.publish("news", "Hello World!")
-events_publisher.publish("events", {"type": "event", "id": 1})
-
-# Stop subscriber
-time.sleep(1)
-subscriber1.stop()
+__subscriber_offsets: Dict[str, Dict[str, SubscriberOffset]]
+# Tracks position for each subscriber per topic
 ```
 
-### Multiple Subscribers to Same Topic
+### Message Publishing Flow
 
-```python
-# Create subscribers for same topic
-subscriber1_queue = mq.subscribe("news")
-subscriber2_queue = mq.subscribe("news")
-
-subscriber1 = Subscriber("User1", subscriber1_queue)
-subscriber2 = Subscriber("User2", subscriber2_queue)
-
-# Start both subscribers
-subscriber1.start()
-subscriber2.start()
-
-# Publish once - both subscribers receive it
-publisher.publish("news", "Message for everyone!")
 ```
-
-### Custom Message Callback
-
-```python
-def custom_handler(message):
-    if message.is_json():
-        print(f"Got JSON: {message.get_content()}")
-    else:
-        print(f"Got String: {message.get_content()}")
-
-subscriber = Subscriber("User1", subscriber_queue, callback=custom_handler)
-subscriber.start()
+Publisher.publish(topic, msg)
+    ↓
+1. Create Message object
+2. Create StoredMessage with timestamp & offset
+3. Add to message history
+4. Put in each subscriber's queue
+5. Apply retention cleanup
+    ↓
+Subscriber._listen()
+    ↓
+1. Get from queue (async)
+2. Process with callback
+3. Advance offset
 ```
 
 ---
 
-## Running the Demo
+## Installation & Quick Start
+
+### Requirements
+
+- Python 3.8+
+- No external dependencies (uses only stdlib)
+
+### Setup
 
 ```bash
+# Clone/navigate to project
+cd /Users/atulyadav/learning/kafka
+
+# Activate virtual environment (optional but recommended)
+source .venv/bin/activate
+
+# Run demo
 python message_queue.py
 ```
 
-### Expected Output
+### Basic Usage
 
+```python
+from message_queue import MessageQueue, Publisher, Subscriber, RetentionPolicy, RetentionMode
+
+# Create queue
+mq = MessageQueue()
+
+# Create topic with retention policy
+policy = RetentionPolicy(mode=RetentionMode.COUNT_BASED, retention_count=50)
+mq.create_topic("news", policy)
+
+# Create subscribers
+handle = mq.subscribe("news", subscriber_id="user1", start_offset=0)
+subscriber = Subscriber("User1", handle)
+subscriber.start()
+
+# Create publisher
+publisher = Publisher("NewsBot", mq)
+
+# Publish messages
+publisher.publish("news", "Breaking news!")
+publisher.publish("news", {"type": "alert", "level": "high"})
+
+# Monitor
+print(f"Offset: {subscriber.get_offset()}")
+print(f"Lag: {subscriber.get_lag()}")
+
+# Replay from beginning
+subscriber.seek(0)
+
+# Cleanup
+subscriber.stop()
 ```
-=== Publishing String Messages ===
-[NewsPublisher] Published String to 'news': Breaking News: Python is awesome!
-[User1] Received String: Breaking News: Python is awesome!
-[User2] Received String: Breaking News: Python is awesome!
 
-=== Publishing JSON Messages ===
-[EventsPublisher] Published JSON to 'events': {"event_type": "user_login", "user_id": 123, "timestamp": "2025-12-18T10:30:00Z"}
-[User3] Received JSON: {
-  "event_type": "user_login",
-  "user_id": 123,
-  "timestamp": "2025-12-18T10:30:00Z"
+---
+
+## Core Concepts
+
+### Topics
+
+A **topic** is a channel through which messages are published and consumed.
+
+```python
+mq.create_topic("news")
+mq.create_topic("events")
+```
+
+Each topic has:
+- Message history (list of all messages)
+- Subscriber list
+- Retention policy
+
+### Offset
+
+An **offset** is the position of a subscriber in the message stream.
+
+- **Offset = 0**: First message ever published
+- **Offset = N**: Can replay from message N onwards
+- **Offset -1**: Latest message (used during subscribe)
+
+```python
+# Subscribe and start from beginning
+handle = mq.subscribe("news", start_offset=0)
+
+# Subscribe from latest messages only
+handle = mq.subscribe("news", start_offset=-1)
+
+# Subscribe from specific offset
+handle = mq.subscribe("news", start_offset=100)
+```
+
+### Subscriber Lag
+
+**Lag** = how many messages a subscriber is behind the latest.
+
+```python
+total = mq.get_message_count("news")
+current_offset = subscriber.get_offset()
+lag = total - current_offset  # Messages behind
+
+if lag > 100:
+    print("Subscriber falling behind!")
+```
+
+### Retention Policy
+
+**Retention Policy** determines when messages are automatically deleted.
+
+Applied during publish operations:
+1. Check which messages have expired
+2. Remove expired messages
+3. Add new message
+4. Continue processing
+
+---
+
+## API Reference
+
+### MessageQueue Class
+
+#### Topic Management
+
+```python
+def create_topic(self, topic_name: str, 
+                retention_policy: Optional[RetentionPolicy] = None) -> None:
+    """Create a new topic with optional retention policy."""
+
+def set_retention_policy(self, topic_name: str,
+                        retention_mode: Union[str, RetentionMode],
+                        retention_time_seconds: Optional[int] = None,
+                        retention_count: Optional[int] = None) -> None:
+    """Set or update retention policy for a topic."""
+```
+
+#### Publishing & Subscribing
+
+```python
+def subscribe(self, topic_name: str, 
+             subscriber_id: Optional[str] = None,
+             start_offset: int = 0) -> SubscriberHandle:
+    """Subscribe to a topic. Returns SubscriberHandle for consumption."""
+
+def publish(self, topic_name: str, 
+           message: Union[str, dict, Message]) -> None:
+    """Publish a message to a topic."""
+```
+
+#### Offset Management
+
+```python
+def get_subscriber_offset(self, subscriber_id: str, topic_name: str) -> int:
+    """Get current offset for a subscriber."""
+
+def seek_to_offset(self, subscriber_id: str, topic_name: str, offset: int) -> bool:
+    """Seek subscriber to specific offset (for replay)."""
+
+def get_subscriber_lag(self, subscriber_id: str, topic_name: str) -> int:
+    """Get subscriber lag (messages behind latest)."""
+
+def get_message_at_offset(self, topic_name: str, offset: int) -> Optional[StoredMessage]:
+    """Get specific message by offset."""
+```
+
+#### Statistics
+
+```python
+def get_message_count(self, topic_name: str) -> int:
+    """Get total number of messages in topic."""
+
+def get_topics(self) -> List[str]:
+    """Get list of all topics."""
+
+def get_subscriber_count(self, topic_name: str) -> int:
+    """Get number of subscribers for a topic."""
+
+def get_topic_stats(self, topic_name: str) -> dict:
+    """Get comprehensive statistics for a topic."""
+```
+
+### Subscriber Class
+
+```python
+class Subscriber:
+    def start(self) -> None:
+        """Start listening in separate thread."""
+    
+    def stop(self) -> None:
+        """Stop listening gracefully."""
+    
+    def seek(self, offset: int) -> bool:
+        """Seek to offset (for replay)."""
+    
+    def get_offset(self) -> int:
+        """Get current offset."""
+    
+    def get_lag(self) -> int:
+        """Get current lag."""
+```
+
+### Publisher Class
+
+```python
+class Publisher:
+    def publish(self, topic_name: str, message: Union[str, dict]) -> None:
+        """Publish message to topic."""
+```
+
+---
+
+## Usage Examples
+
+### Example 1: Basic Pub-Sub
+
+```python
+from message_queue import MessageQueue, Publisher, Subscriber
+
+# Setup
+mq = MessageQueue()
+mq.create_topic("notifications")
+
+# Subscribe
+handle = mq.subscribe("notifications", "user1")
+subscriber = Subscriber("User1", handle)
+subscriber.start()
+
+# Publish
+publisher = Publisher("NotificationService", mq)
+publisher.publish("notifications", "Hello User1!")
+
+import time
+time.sleep(1)
+
+# Cleanup
+subscriber.stop()
+```
+
+### Example 2: Multiple Subscribers
+
+```python
+# Create multiple subscribers to same topic
+handles = []
+subscribers = []
+
+for i in range(3):
+    h = mq.subscribe("news", f"user{i}")
+    s = Subscriber(f"User{i}", h)
+    s.start()
+    handles.append(h)
+    subscribers.append(s)
+
+# All subscribers receive same message
+publisher.publish("news", "News for everyone!")
+
+time.sleep(1)
+
+# All have processed 1 message
+for sub in subscribers:
+    print(f"{sub.name}: offset={sub.get_offset()}")
+
+# Cleanup
+for sub in subscribers:
+    sub.stop()
+```
+
+### Example 3: Message Replay
+
+```python
+# Subscribe and receive 5 messages
+handle = mq.subscribe("news", "user1")
+subscriber = Subscriber("User1", handle)
+subscriber.start()
+
+# Publish 5 messages
+for i in range(5):
+    publisher.publish("news", f"Message {i}")
+
+time.sleep(1)
+print(f"Offset after consuming 5: {subscriber.get_offset()}")  # 5
+
+# Replay from beginning
+subscriber.seek(0)
+
+time.sleep(1)
+print(f"Offset after replay: {subscriber.get_offset()}")  # 5
+
+subscriber.stop()
+```
+
+### Example 4: Retention Policy
+
+```python
+# Time-based retention (keep last 60 seconds)
+mq.create_topic("logs")
+mq.set_retention_policy("logs", 
+                       retention_mode="time_based",
+                       retention_time_seconds=60)
+
+# Messages older than 60 seconds automatically deleted
+publisher.publish("logs", "Log entry")
+
+# Count-based retention (keep last 100 messages)
+mq.create_topic("events")
+mq.set_retention_policy("events",
+                       retention_mode="count_based", 
+                       retention_count=100)
+
+# Only last 100 messages kept
+for i in range(500):
+    publisher.publish("events", f"Event {i}")
+```
+
+### Example 5: Custom Callback
+
+```python
+def process_event(message):
+    content = message.get_content()
+    if message.is_json():
+        print(f"Event: {content['type']}")
+    else:
+        print(f"Text: {content}")
+
+handle = mq.subscribe("events", "processor")
+subscriber = Subscriber("EventProcessor", handle, callback=process_event)
+subscriber.start()
+
+publisher.publish("events", {"type": "login"})
+publisher.publish("events", "plain text message")
+```
+
+### Example 6: Late Subscriber (Catch-up)
+
+```python
+# Publish some messages first
+for i in range(10):
+    publisher.publish("news", f"Message {i}")
+
+# Late subscriber joins - gets only latest
+handle = mq.subscribe("news", "late_user", start_offset=-1)
+subscriber = Subscriber("LateUser", handle)
+subscriber.start()
+
+# Next message goes to late subscriber
+publisher.publish("news", "Message 10")
+
+print(f"LateUser received message {subscriber.get_offset()}")  # 1 (just latest)
+
+subscriber.stop()
+```
+
+---
+
+## Data Structure
+
+### Core Components
+
+Each topic stored as:
+```python
+{
+    "messages": [StoredMessage, ...],        # Message history
+    "subscribers": [...],                    # Subscriber queues
+    "retention_policy": RetentionPolicy      # Cleanup rules
 }
+```
 
---- Message Queue Statistics ---
-Topics: ['news', 'events']
-Subscribers for 'news': 2
-Subscribers for 'events': 1
+Each subscriber tracks:
+```python
+SubscriberOffset(
+    subscriber_id="user1",
+    current_offset=5  # Position in message stream
+)
+```
+
+### Why This Design?
+
+**Per-Subscriber Queues:**
+- ✅ Slow subscribers don't block fast ones
+- ✅ Each subscriber processes independently
+- ✅ Messages persist if subscriber is slow
+- ✅ Full parallelism
+
+**Message History:**
+- ✅ Full access to message history
+- ✅ Enables offset-based replay
+- ✅ Supports late subscribers
+- ✅ Audit trail
+
+**Retention Policy:**
+- ✅ Automatic cleanup
+- ✅ Prevents unbounded memory growth
+- ✅ Flexible retention strategies
+- ✅ Per-topic configuration
+
+---
+
+## Performance
+
+### Time Complexity
+
+| Operation | Complexity | Notes |
+|-----------|-----------|-------|
+| create_topic() | O(1) | Constant |
+| subscribe() | O(1) | Constant |
+| publish() | O(s+c) | s=subscribers, c=cleanup |
+| seek_to_offset() | O(1) | Direct assignment |
+| get_subscriber_lag() | O(1) | Subtraction |
+| get_message_count() | O(1) | List length |
+| cleanup_messages() | O(m) | Amortized |
+
+### Space Complexity
+
+```
+Overall: O(t + s + m)
+where:
+  t = number of topics
+  s = total subscribers
+  m = total messages (subject to retention)
+```
+
+### Memory Usage Example
+
+```
+1 topic, 100 subscribers, 1000 messages (100 bytes each)
+
+Messages:          1000 × 150 bytes ≈ 150 KB
+Subscriber queues: 100 × overhead ≈ 50 KB
+Offset tracking:   100 × tracking ≈ 10 KB
+Other structures:                   ≈ 20 KB
+────────────────────────────────────────
+Total: ≈ 230 KB
+
+With count-based retention (last 100 messages):
+Messages: 100 × 150 bytes ≈ 15 KB
+Savings: ≈ 215 KB
 ```
 
 ---
 
-## Design Patterns Used
+## Advanced Topics
 
-### 1. **Publisher-Subscriber Pattern**
-- Decouples message producers from consumers
-- Allows dynamic subscription at runtime
-- Supports one-to-many communication
+### Thread Safety
 
-### 2. **Observer Pattern**
-- Subscribers automatically notified of new messages
-- Callback mechanism for custom processing
+All operations are thread-safe using `RLock`:
 
-### 3. **Thread Pool Pattern**
-- Each subscriber runs in its own thread
-- Enables parallel message processing
+```python
+# Multiple publishers concurrently - safe
+import threading
 
-### 4. **Queue Pattern**
-- Thread-safe queue for message buffering
-- Ensures FIFO message delivery per subscriber
+threads = []
+for i in range(10):
+    t = threading.Thread(
+        target=lambda i=i: publisher.publish("news", f"Message {i}")
+    )
+    threads.append(t)
+    t.start()
 
----
+for t in threads:
+    t.join()
+```
 
-## Thread Safety & Synchronization
+### Common Patterns
 
-### RLock (Reentrant Lock)
-- Prevents simultaneous modifications to topics dictionary
-- Allows same thread to acquire lock multiple times
-- Protects `subscribe()` and `publish()` operations
+**Pattern 1: Monitor Subscriber Lag**
+```python
+while True:
+    lag = mq.get_subscriber_lag("user1", "news")
+    if lag > 100:
+        print("Subscriber falling behind!")
+    time.sleep(5)
+```
 
-### Queue Thread Safety
-- Python's `Queue` is inherently thread-safe
-- No explicit locking needed for queue operations
-- Handles producer-consumer synchronization
+**Pattern 2: Catch Up from Lag**
+```python
+total = mq.get_message_count("news")
+subscriber.seek(max(0, total - 10))  # Jump to last 10
+```
 
----
+**Pattern 3: Topic Health Check**
+```python
+stats = mq.get_topic_stats("news")
+if stats["subscriber_count"] == 0:
+    print("WARNING: No subscribers!")
+```
 
-## Performance Characteristics
-
-| Operation | Time Complexity | Space Complexity |
-|-----------|-----------------|------------------|
-| Create Topic | O(1) | O(1) |
-| Subscribe | O(1) | O(1) |
-| Publish | O(n) where n = subscribers | O(1) |
-| Get Topics | O(m) where m = topics | O(m) |
-
----
-
-## Limitations & Future Enhancements
-
-### Current Limitations
-- In-memory only (no persistence)
-- No message ordering guarantees across topics
-- No message filtering or routing rules
-- Single machine (no distributed support)
-
-### Potential Enhancements
-1. **Message Persistence**: Add database/file storage
-2. **Message Filtering**: Support topic patterns and message filtering
-3. **Priority Queues**: Priority-based message delivery
-4. **Distributed Support**: Cluster with multiple nodes
-5. **Message Retention**: Configurable message TTL
-6. **Dead Letter Queue**: Handle failed message processing
-7. **Metrics & Monitoring**: Track publish/subscribe rates
-8. **Backpressure Handling**: Handle slow subscribers
+**Pattern 4: Bounded Retention**
+```python
+mq.set_retention_policy("logs",
+    retention_mode="time_based",
+    retention_time_seconds=3600)  # 1 hour
+```
 
 ---
 
-## Code Structure
+## Project Structure
 
 ```
 kafka/
-├── Problem.txt          # Problem statement
-├── README.md           # This file
-├── message_queue.py    # Main implementation
-│   ├── Message        # Message wrapper class
-│   ├── MessageQueue   # Central queue manager
-│   ├── Subscriber     # Consumer implementation
-│   ├── Publisher      # Producer implementation
-│   └── Example usage  # Demo code
+├── Problem.txt                      # Requirements
+├── README.md                         # This file
+├── message_queue.py                  # Implementation (600+ lines)
+├── DATA_STRUCTURE_EXPLANATION.md    # Data structure deep dive
+├── RLOCK_AND_GIL_EXPLANATION.md    # Threading concepts
+└── .venv/                           # Virtual environment
 ```
 
 ---
 
-## Testing
+## Additional Resources
 
-The example usage section includes a complete demo with:
-- Multiple topics (news, events)
-- Multiple publishers
-- Multiple subscribers to same topic
-- Both string and JSON messages
-- Parallel processing verification
-- Statistics display
-
-Run with: `python message_queue.py`
-
----
-
-## Author Notes
-
-This implementation demonstrates key concepts of low-level system design:
-- Thread synchronization and safety
-- Producer-consumer patterns
-- Queue-based message passing
-- Event-driven architecture
-- Clean separation of concerns
+For more details:
+- **Data Structures**: See `DATA_STRUCTURE_EXPLANATION.md`
+- **Threading & Concurrency**: See `RLOCK_AND_GIL_EXPLANATION.md`
+- **Apache Kafka**: https://kafka.apache.org/
+- **Python Threading**: https://docs.python.org/3/library/threading.html
 
 ---
 
 ## License
 
-This is an educational implementation for learning purposes.
+Educational implementation for learning purposes.
+
+---
+
+**Version:** 2.0 (with Offset Tracking & Retention Policy)  
+**Last Updated:** December 18, 2025

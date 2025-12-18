@@ -1,8 +1,30 @@
-Message Queue
+Message Queue - Publisher-Subscriber with Offset & Retention Policy
+
 We have to design a message queue supporting publisher-subscriber model. It should support following operations:
 
-It should support multiple topics where messages can be published.
-Publisher should be able to publish a message to a particular topic.
-Subscribers should be able to subscribe to a topic.
-Whenever a message is published to a topic, all the subscribers, who are subscribed to that topic, should receive the message.
-Subscribers should be able to run in parallel
+CORE REQUIREMENTS:
+✓ Support multiple topics where messages can be published.
+✓ Publisher should be able to publish a message to a particular topic.
+✓ Subscribers should be able to subscribe to a topic.
+✓ Whenever a message is published to a topic, all the subscribers, who are subscribed to that topic, should receive the message.
+✓ Subscribers should be able to run in parallel.
+
+OFFSET TRACKING:
+✓ Each subscriber should track their current offset (message position).
+✓ Subscribers should be able to seek to a specific offset.
+✓ Subscribers should be able to replay messages from a given offset.
+✓ Support offset persistence (resume from last read position).
+✓ Provide methods to get current offset, total message count.
+
+MESSAGE RETENTION POLICY:
+✓ Support time-based retention (keep messages for N seconds).
+✓ Support count-based retention (keep last N messages per topic).
+✓ Support "consume and discard" mode (delete after all subscribers consume).
+✓ Automatic cleanup of expired messages.
+✓ Configurable per topic.
+
+ADDITIONAL FEATURES:
+✓ Message history should be maintained (not just queues).
+✓ Subscribers can read from beginning, end, or specific offset.
+✓ Each topic should track total messages published.
+✓ Support statistics: message count, subscriber lag, retention size.
